@@ -15,6 +15,9 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Warm sizing colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_dense_fibre_cue:"Maximum dense fibre cue",
+  minimum_contour_evidence:"Minimum contour paper-evidence share",
+  minimum_transmission_share:"Minimum transmitted-evidence share",
+  transmission_threshold:"Relative transmission threshold", candidate_preference:"Candidate to adopt",
 };
 const palettes = {
   relief:"linear-gradient(90deg,#122a38,#35586b,#73928b,#d1c4a3,#fff1cd)",
@@ -254,9 +257,13 @@ async function listSpots() {
 }
 function configureField(key, initial) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["dense_fibre","warm_sizing","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {
+    descriptor:["dense_fibre","warm_sizing","shade"], model:["translation","rigid","affine"],
+    palette:Object.keys(palettes),
+    candidate_preference:[["extent","Keep more watermark preimage"],["evidence","Keep stronger contour proof"]],
+  };
   const entry = options[key] ? make("select") : make("input");
-  if (options[key]) entry.append(...options[key].map(value => option(value,value)));
+  if (options[key]) entry.append(...options[key].map(value => Array.isArray(value) ? option(value[0], value[1]) : option(value,value)));
   if (typeof initial === "number") {
     entry.type = "number";
     entry.step = "any";
@@ -280,6 +287,7 @@ function updateFields() {
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
   element("advanced").value = "";
   updateSavedChainField();
+  updateWatermarkEvidenceFields();
   const examples = {
     overlap: {tiles:[{x:0,y:0},{x:25,y:3}]},
     classify:{training:[{land:"dense_fibre",points:[[36,58],[52,58],[52,74],[36,74]]},
@@ -350,6 +358,39 @@ function updateSavedChainField() {
   if (available.some(item => item.id === previous)) select.value = previous;
 }
 
+function updateWatermarkEvidenceFields() {
+  const active = operation() === "watermark-transmission";
+  const field = element("watermark-evidence-fields");
+  field.hidden = !active;
+  if (!active) return;
+  const watermarks = state.results.filter(item => item.operation === "watermark");
+  const transmissions = state.results.filter(item => item.operation === "sheet-transmission");
+  const watermarkSelect = element("watermark-result");
+  const transmissionSelect = element("transmission-result");
+  const keepWatermark = watermarkSelect.value;
+  const keepTransmission = transmissionSelect.value;
+  watermarkSelect.replaceChildren(
+    option("", "Choose a saved watermark window"),
+    ...watermarks.map(item => option(item.id, item.report.captures[0].name + " · " + item.report.statistics.mark_regions + " candidates"))
+  );
+  transmissionSelect.replaceChildren(
+    option("", "Choose a saved transmission index"),
+    ...transmissions.map(item => option(item.id, item.report.captures[0].name))
+  );
+  if (watermarks.some(item => item.id === keepWatermark)) watermarkSelect.value = keepWatermark;
+  if (transmissions.some(item => item.id === keepTransmission)) transmissionSelect.value = keepTransmission;
+}
+
+function useWatermarkEvidence(params) {
+  if (operation() !== "watermark-transmission") return;
+  const watermarkResult = element("watermark-result").value;
+  const transmissionResult = element("transmission-result").value;
+  if (!watermarkResult) throw new Error("Choose the saved watermark window with the two detected candidates.");
+  if (!transmissionResult) throw new Error("Choose the saved paper transmission index with its blank reference.");
+  params.watermark_result = watermarkResult;
+  params.transmission_result = transmissionResult;
+}
+
 function useSavedChain(params) {
   const id = element("saved-chain").value;
   if (!id) return;
@@ -393,6 +434,7 @@ function inputForMeasurement(save) {
     else if (tool.drawing !== "none") params.points = state.points;
   }
   if (operation() === "chain-detail") useSavedChain(params);
+  useWatermarkEvidence(params);
   return { operation:operation(), captures, params, save };
 }
 function metrics(target, statistics) {
@@ -494,6 +536,7 @@ async function listFindings() {
   element("result-count").textContent = data.results.length || "";
   paintFindings();
   updateSavedChainField();
+  updateWatermarkEvidenceFields();
 }
 function paintFindings() {
   const choices = state.results.map(item => {

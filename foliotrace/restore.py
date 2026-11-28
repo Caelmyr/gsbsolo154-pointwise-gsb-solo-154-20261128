@@ -63,6 +63,7 @@ def _replace_source(report, by_origin, reviewed):
 def _result_rows(store, workspace_id, imported, by_origin):
     rows = []
     origins = []
+    remapped = {source_result: uuid4().hex for source_result in imported.results}
     for source_result, record in imported.results.items():
         meta = _replace_source(record["report"], by_origin, record)
         references = []
@@ -72,12 +73,15 @@ def _result_rows(store, workspace_id, imported, by_origin):
             result_capture_ids.append(data[0])
             references.append({"id": data[0], "frame_hash": row["frame_hash"], "measurement_hash": source["measurement_hash"]})
         stamp = now_iso()
-        saved = uuid4().hex
+        saved = remapped[source_result]
         raw_file = imported.members[f"result/{source_result}.npz"]
         archive_hash = store.blobs.put(raw_file, RESULT_BLOB_LIMIT)
-        fingerprint = reference_hash(record["operation"], references, record["params"], meta, archive_hash)
+        # Re-point saved-finding references at the restored result ids so the finding stays reproducible.
+        params = _remap_result_references(record["params"], remapped)
+        meta = _remap_result_references(meta, remapped)
+        fingerprint = reference_hash(record["operation"], references, params, meta, archive_hash)
         row = (
-            saved, workspace_id, record["operation"], json_text(result_capture_ids), json_text(record["params"]),
+            saved, workspace_id, record["operation"], json_text(result_capture_ids), json_text(params),
             json_text(meta), archive_hash, stamp, json_text(references), fingerprint,
         )
         rows.append(row)
@@ -86,6 +90,21 @@ def _result_rows(store, workspace_id, imported, by_origin):
             "received_fingerprint": fingerprint, "source_reviews": record.get("reviews", []),
         })
     return rows, origins
+
+
+def _remap_result_references(node, remapped):
+    if isinstance(node, dict):
+        updated = {}
+        for key, value in node.items():
+            if key in ("watermark_result", "transmission_result",
+                       "watermark_finding", "transmission_finding") and isinstance(value, str):
+                updated[key] = remapped.get(value, value)
+            else:
+                updated[key] = _remap_result_references(value, remapped)
+        return updated
+    if isinstance(node, list):
+        return [_remap_result_references(item, remapped) for item in node]
+    return node
 
 
 def create_restored_survey(store, payload, label):

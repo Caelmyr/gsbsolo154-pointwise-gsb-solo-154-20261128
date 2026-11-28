@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, chains, mosaic, patch_grid, native_check, objects, optical_quality, marks, quality, reflectance, registration, render, routes, scale, sheet, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, chains, mosaic, patch_grid, native_check, objects, optical_quality, marks, quality, reflectance, registration, render, routes, scale, sheet, texture, transects, watermark_evidence
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -21,12 +21,13 @@ class Operation:
     defaults: dict
     layer: str | None
     unit: str
+    store_context: bool = False
 
     def public(self):
         return {
             "title": self.title, "group": self.group, "minimum": self.minimum,
             "maximum": self.maximum, "drawing": self.drawing, "defaults": self.defaults,
-            "layer": self.layer, "unit": self.unit,
+            "layer": self.layer, "unit": self.unit, "store_context": self.store_context,
         }
 
 
@@ -45,6 +46,12 @@ TOOLS = OrderedDict([
                                 {"minimum_paper_luminance":.25,"minimum_inward_px":5}, "edge", "mm")),
     ("watermark", Operation("Watermark window", "Paper mould marks", 1, 1, "polygon", marks.watermark,
                             {"reference_radius":9,"minimum_mark_contrast":.10,"minimum_pixels":7}, "selection", "linear luma")),
+    ("watermark-transmission", Operation("Watermark transmission evidence", "Paper mould marks", 2, 2, "none",
+                                         watermark_evidence.watermark_transmission,
+                                         {"minimum_pixels":100,"minimum_contour_evidence":.85,
+                                          "minimum_transmission_share":.75,"transmission_threshold":1.05,
+                                          "candidate_preference":"extent"},
+                                         "selection", "relative light", store_context=True)),
     ("fibre-specks", Operation("Dense fibre specks", "Transmitted paper", 1, 1, "polygon", marks.fibre_specks,
                               {"reference_radius":6,"minimum_dark_departure":.12,"minimum_pixels":4,"maximum_pixels":85}, "selection", "linear luma")),
     ("fold-light", Operation("Fold-light comparison", "Repeat examination", 2, 2, "polygon", marks.paired_fold,
@@ -154,7 +161,9 @@ def compute(store, workspace_id, operation, capture_ids, parameters):
     frames = [store.load_frame(handle) for handle in handles]
     options = dict(tool.defaults)
     options.update(mapping(parameters, "Measurement parameters"))
-    if tool.maximum > 2:
+    if tool.store_context:
+        report, arrays = tool.handler(store, workspace_id, *frames, options)
+    elif tool.maximum > 2:
         report, arrays = tool.handler(frames, options)
     else:
         report, arrays = tool.handler(*frames, options)
