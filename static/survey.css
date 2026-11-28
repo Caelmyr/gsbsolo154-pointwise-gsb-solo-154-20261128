@@ -81,7 +81,8 @@ label > :is(input,select,textarea){display:block;margin-top:4px}
 .tool-header{border-bottom:2px solid #aebeb1;padding-bottom:11px;margin-bottom:12px}
 .tool-rail>select{width:100%;margin:6px 0 10px;font-size:12px}
 .field{display:block;font-size:12px;margin:8px 0}
-.field :is(input,select){width:100%}
+.field :is(input,select,button){width:100%}
+.field button{margin-top:5px}
 .field .check-list{max-height:146px;overflow:auto;padding:5px;border:1px solid var(--line);border-radius:3px}
 .check{display:flex;align-items:center;gap:8px;margin:9px 0}
 .check>input{margin:0}

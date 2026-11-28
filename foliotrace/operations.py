@@ -32,9 +32,9 @@ class Operation:
 
 TOOLS = OrderedDict([
     ("chain-profile", Operation("Chain-wire transect", "Paper mould marks", 1, 1, "line", chains.chain_profile,
-                               {"spacing_mm":.25,"minimum_wire_luminance":.53,"minimum_wire_contrast":.085,"maximum_wire_width_mm":2.0}, "path", "linear luma")),
+                               {"spacing_mm":.25,"minimum_wire_luminance":.55,"minimum_wire_contrast":.085,"maximum_wire_width_mm":2.0}, "path", "linear luma")),
     ("chain-spacing", Operation("Chain spacing ledger", "Paper mould marks", 1, 1, "line", chains.chain_spacing,
-                               {"spacing_mm":.25,"minimum_wire_luminance":.53,"minimum_wire_contrast":.085,"maximum_wire_width_mm":2.0}, "selection", "mm")),
+                               {"spacing_mm":.25,"minimum_wire_luminance":.55,"minimum_wire_contrast":.085,"maximum_wire_width_mm":2.0,"minimum_outer_spacing_mm":1.0,"middle_wire":"brightest"}, "selection", "mm")),
     ("chain-detail", Operation("Chain line detail", "Paper mould marks", 1, 1, "point", chains.chain_detail,
                               {"side_distance_px":2,"minimum_relief_contrast":.14}, "selection", "linear luma")),
     ("sheet-transmission", Operation("Paper transmission index", "Transmitted paper", 1, 1, "polygon", sheet.paper_transmission,

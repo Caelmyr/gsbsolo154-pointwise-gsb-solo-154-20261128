@@ -10,6 +10,16 @@ const labels = {
   second_shift_x:"Second photo horizontal shift (px)", second_shift_y:"Second photo vertical shift (px)",
   minimum_wire_luminance:"Minimum wire light", minimum_wire_contrast:"Minimum wire contrast",
   minimum_relief_contrast:"Detail contrast", side_distance_px:"Paper shoulder offset (px)",
+  minimum_outer_spacing_mm:"Required spacing to both outer wires (mm)", middle_wire:"Middle wire choice",
+  minimum_middle_spacing_mm:"Required spacing to both outer wires (mm)", minimum_spacing_mm:"Required spacing to both outer wires (mm)",
+  left_outer_spacing_mm:"Left outer spacing (mm)", right_outer_spacing_mm:"Right outer spacing (mm)",
+  left_above_shoulder:"Wire above left shoulder", right_above_shoulder:"Wire above right shoulder",
+  left_shoulder_luminance:"Left paper shoulder", right_shoulder_luminance:"Right paper shoulder",
+  middle_alternatives:"Measured middle wires", middles:"Measured middle wires",
+  spacings:"Selected outer spacings", middle_wire_contrast:"Selected middle wire contrast",
+  meets_required_spacing:"Meets required spacing", meets_contrast:"Meets detail contrast",
+  left_shoulder_meets_contrast:"Left shoulder meets contrast", right_shoulder_meets_contrast:"Right shoulder meets contrast",
+  wire_contrast:"Wire contrast", interval_mm:"Actual spacing (mm)", position:"Position", side:"Side",
   descriptor:"Image cue", radius:"Sampling radius (px)", gain_limit:"Maximum channel gain",
   max_conflict:"Maximum luminance difference", delta_light:"Luminance change limit",
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
@@ -254,9 +264,11 @@ async function listSpots() {
 }
 function configureField(key, initial) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["dense_fibre","warm_sizing","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {descriptor:["dense_fibre","warm_sizing","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes),
+                   middle_wire:["brightest","balanced"]};
+  const titles = {middle_wire:{brightest:"Keep the most prominent original bright wire",balanced:"Bring the two outer spacings closer"}};
   const entry = options[key] ? make("select") : make("input");
-  if (options[key]) entry.append(...options[key].map(value => option(value,value)));
+  if (options[key]) entry.append(...options[key].map(value => option(value,(titles[key] || {})[value] || value)));
   if (typeof initial === "number") {
     entry.type = "number";
     entry.step = "any";
@@ -264,7 +276,47 @@ function configureField(key, initial) {
   entry.value = initial;
   entry.dataset.parameter = key;
   label.append(entry);
+  if (key === "middle_wire") {
+    const compare = make("button", "Show both choices");
+    compare.type = "button";
+    compare.id = "preview-pair";
+    compare.addEventListener("click", () => compareMiddleWires().catch(err));
+    label.append(compare);
+  }
   return label;
+}
+async function compareMiddleWires() {
+  if (operation() !== "chain-spacing") throw new Error("Choose the Chain spacing ledger first.");
+  if (!state.current) throw new Error("Choose a capture first.");
+  const base = inputForMeasurement(false);
+  const rows = [];
+  for (const mode of ["brightest","balanced"]) {
+    const body = {operation:operation(), captures:base.captures, params:{...base.params, middle_wire:mode}, save:false};
+    const response = await fetchJSON(surveyURL("measure"), json(body));
+    const report = response.report;
+    rows.push({
+      mode, position:report.spacings.length ? report.guidance.position.join(", ") : null,
+      left:report.spacings.length ? report.spacings[0].interval_mm : null,
+      right:report.spacings.length ? report.spacings[1].interval_mm : null,
+      reason:report.decision.reason,
+    });
+  }
+  element("analysis-result").hidden = false;
+  element("analysis-title").textContent = "Chain spacing ledger · both middle-wire choices";
+  metrics(element("analysis-stats"), {});
+  const table = make("table");
+  const head = make("tr");
+  for (const name of ["Middle wire choice","Middle wire","Left spacing (mm)","Right spacing (mm)","Ledger note"]) head.append(make("th", name));
+  table.append(head);
+  for (const row of rows) {
+    const line = make("tr");
+    for (const value of [row.mode, row.position, row.left, row.right, row.reason]) line.append(make("td", valueLabel(value)));
+    table.append(line);
+  }
+  const scroll = make("div", undefined, "table-scroll");
+  scroll.append(table);
+  element("analysis-details").replaceChildren(scroll);
+  notice("Shown for the same line: choose the middle wire you keep, then save the finding.");
 }
 function updateFields() {
   const tool = op();
@@ -345,7 +397,10 @@ function updateSavedChainField() {
   const available = state.results.filter(item => item.operation === "chain-spacing" && item.report.guidance);
   select.replaceChildren(option("", "Use the current point"), ...available.map(item => {
     const [x,y] = item.report.guidance.position;
-    return option(item.id, item.report.captures[0].name + " · (" + x + ", " + y + ")");
+    const spacings = item.report.spacings || [];
+    const left = spacings[0] ? " · " + spacings[0].interval_mm + " mm" : "";
+    const right = spacings[1] ? " / " + spacings[1].interval_mm + " mm" : "";
+    return option(item.id, item.report.captures[0].name + " · (" + x + ", " + y + ")" + left + right);
   }));
   if (available.some(item => item.id === previous)) select.value = previous;
 }
@@ -357,12 +412,18 @@ function useSavedChain(params) {
   const source = state.captures.find(capture => capture.id === item?.captures[0]);
   const candidate = item?.report.guidance;
   const current = state.current;
-  if (!source || !candidate || candidate.grid[0] !== current.height || candidate.grid[1] !== current.width
+  if (!source || !candidate || !current || candidate.grid[0] !== current.height || candidate.grid[1] !== current.width
       || Math.abs(source.measurement.mm_per_pixel/current.measurement.mm_per_pixel-1) > .005
       || source.measurement.orientation !== current.measurement.orientation) {
     throw new Error("Choose an original or repeat capture with the same grid, scale and orientation.");
   }
   [params.x,params.y] = candidate.position;
+  if (!state.points.length) {
+    state.points = [candidate.position];
+    element("clear-marks").disabled = false;
+    element("marks-status").textContent = "1 saved chain point";
+    drawOverlay();
+  }
 }
 
 function inputForMeasurement(save) {
