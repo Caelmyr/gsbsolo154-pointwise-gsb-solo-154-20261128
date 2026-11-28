@@ -42,7 +42,9 @@ TOOLS = OrderedDict([
     ("laid-spacing", Operation("Laid-wire spacing", "Paper mould marks", 1, 1, "line", sheet.laid_spacing,
                                {"spacing_mm":.25,"minimum_laid_prominence":.022,"minimum_laid_spacing_mm":.5}, "path", "mm")),
     ("deckle-margin", Operation("Deckle margin trace", "Transmitted paper", 1, 1, "polygon", sheet.deckle_edge,
-                                {"minimum_paper_luminance":.25,"minimum_inward_px":5}, "edge", "mm")),
+                                {"minimum_inward_px":5,"minimum_evidenced_row_fraction":.5,
+                                 "paper_luminance_low":.25,"paper_luminance_high":.42,
+                                 "edge_choice":"evidenced_rows"}, "edge", "mm")),
     ("watermark", Operation("Watermark window", "Paper mould marks", 1, 1, "polygon", marks.watermark,
                             {"reference_radius":9,"minimum_mark_contrast":.10,"minimum_pixels":7}, "selection", "linear luma")),
     ("fibre-specks", Operation("Dense fibre specks", "Transmitted paper", 1, 1, "polygon", marks.fibre_specks,
@@ -102,7 +104,7 @@ TOOLS = OrderedDict([
     ("known-area", Operation("Known-area calibration check", "Scale", 1, 1, "polygon", scale.polygon_scale,
                             {"reference_area_mm2":.55,"minimum_coverage":.75}, "selection", "linear luma")),
     ("distance", Operation("Measured section distance", "Scale", 1, 1, "line", scale.distance_read,
-                          {"spacing_mm":.012}, None, "linear luma")),
+                          {"spacing_mm":.012,"minimum_continuous_mm":2.0}, None, "linear luma")),
     ("objects", Operation("Measured footprint shapes", "Paper sheet", 1, 1, "polygon", objects.outlines,
                           {"descriptor":"dense_fibre","threshold":.041,"min_pixels":12}, "selection", "relative cue")),
     ("margin", Operation("Footprint inner support", "Paper sheet", 1, 1, "polygon", objects.footprint_core,
@@ -156,6 +158,9 @@ def compute(store, workspace_id, operation, capture_ids, parameters):
     options.update(mapping(parameters, "Measurement parameters"))
     if tool.maximum > 2:
         report, arrays = tool.handler(frames, options)
+    elif operation == "distance":
+        report, arrays = tool.handler(frames[0], options, store=store,
+                                      capture_id=handles[0].id, workspace_id=workspace_id)
     else:
         report, arrays = tool.handler(*frames, options)
     if np.asarray(arrays["main"]).shape != frames[0].shape:

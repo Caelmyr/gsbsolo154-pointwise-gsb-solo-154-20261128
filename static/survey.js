@@ -15,6 +15,10 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Warm sizing colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_dense_fibre_cue:"Maximum dense fibre cue",
+  minimum_inward_px:"Minimum measured inward width (px)",
+  minimum_evidenced_row_fraction:"Minimum fraction of evidenced edge rows",
+  paper_luminance_low:"Low brightness preset", paper_luminance_high:"High brightness preset",
+  edge_choice:"Adopted deckle edge", minimum_continuous_mm:"Minimum continuous deckle length (mm)",
 };
 const palettes = {
   relief:"linear-gradient(90deg,#122a38,#35586b,#73928b,#d1c4a3,#fff1cd)",
@@ -254,9 +258,14 @@ async function listSpots() {
 }
 function configureField(key, initial) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["dense_fibre","warm_sizing","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {
+    descriptor:["dense_fibre","warm_sizing","shade"], model:["translation","rigid","affine"],
+    palette:Object.keys(palettes),
+    edge_choice:[["outer_fringe","Keep the more outward visible paper fringe"],
+                 ["evidenced_rows","Keep more rows with measured edge evidence"]],
+  };
   const entry = options[key] ? make("select") : make("input");
-  if (options[key]) entry.append(...options[key].map(value => option(value,value)));
+  if (options[key]) entry.append(...options[key].map(value => option(Array.isArray(value) ? value[0] : value, Array.isArray(value) ? value[1] : value)));
   if (typeof initial === "number") {
     entry.type = "number";
     entry.step = "any";
@@ -280,6 +289,7 @@ function updateFields() {
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
   element("advanced").value = "";
   updateSavedChainField();
+  updateSavedDeckleField();
   const examples = {
     overlap: {tiles:[{x:0,y:0},{x:25,y:3}]},
     classify:{training:[{land:"dense_fibre",points:[[36,58],[52,58],[52,74],[36,74]]},
@@ -365,6 +375,44 @@ function useSavedChain(params) {
   [params.x,params.y] = candidate.position;
 }
 
+function updateSavedDeckleField() {
+  const active = operation() === "distance";
+  const field = element("saved-deckle-field");
+  field.hidden = !active;
+  if (!active) return;
+  const select = element("saved-deckle");
+  const previous = select.value;
+  const current = state.current;
+  const available = state.results.filter(item => {
+    if (item.operation !== "deckle-margin" || !item.report.edge_rows?.length) return false;
+    const source = state.captures.find(capture => capture.id === item.captures[0]);
+    if (!source || !current) return false;
+    return source.width === current.width && source.height === current.height
+      && Math.abs(source.measurement.mm_per_pixel/current.measurement.mm_per_pixel-1) <= .005
+      && source.measurement.orientation === current.measurement.orientation;
+  });
+  select.replaceChildren(option("", "No saved deckle trace"), ...available.map(item => {
+    const report = item.report;
+    const rows = report.statistics?.measured_edge_rows ?? report.edge_rows.length;
+    return option(item.id, report.captures[0].name + " · " + rows + " edge rows · median col " + report.median_edge_column);
+  }));
+  if (available.some(item => item.id === previous)) select.value = previous;
+}
+
+function useSavedDeckle(params) {
+  const id = element("saved-deckle").value;
+  if (!id) return;
+  const item = state.results.find(result => result.id === id);
+  const source = state.captures.find(capture => capture.id === item?.captures[0]);
+  const current = state.current;
+  if (!item || !source || source.width !== current.width || source.height !== current.height
+      || Math.abs(source.measurement.mm_per_pixel/current.measurement.mm_per_pixel-1) > .005
+      || source.measurement.orientation !== current.measurement.orientation) {
+    throw new Error("Choose a Deckle margin trace from an original or same-grid repeat with the same scale and orientation.");
+  }
+  params.deckle_result_id = id;
+}
+
 function inputForMeasurement(save) {
   const selected = state.current;
   const tool = op();
@@ -393,6 +441,7 @@ function inputForMeasurement(save) {
     else if (tool.drawing !== "none") params.points = state.points;
   }
   if (operation() === "chain-detail") useSavedChain(params);
+  if (operation() === "distance") useSavedDeckle(params);
   return { operation:operation(), captures, params, save };
 }
 function metrics(target, statistics) {
@@ -494,6 +543,7 @@ async function listFindings() {
   element("result-count").textContent = data.results.length || "";
   paintFindings();
   updateSavedChainField();
+  updateSavedDeckleField();
 }
 function paintFindings() {
   const choices = state.results.map(item => {

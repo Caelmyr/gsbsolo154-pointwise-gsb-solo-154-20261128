@@ -7,7 +7,19 @@ from scipy.signal import find_peaks
 from .chains import transmitted, transverse_profile
 from .colour import luminance_from_frame
 from .spatial import read_polygon
-from .values import InputError, integer, rounded, value_range
+from .values import InputError, integer, member, rounded, value_range
+
+
+PRESET_ORDER = ("paper_luminance_low", "paper_luminance_high")
+PRESET_TITLES = {
+    "paper_luminance_low": "Low brightness preset",
+    "paper_luminance_high": "High brightness preset",
+}
+EDGE_CHOICES = ("outer_fringe", "evidenced_rows")
+EDGE_CHOICE_TITLES = {
+    "outer_fringe": "Keep the more outward visible paper fringe",
+    "evidenced_rows": "Keep more rows with measured edge evidence",
+}
 
 
 def paper_transmission(frame, params):
@@ -76,13 +88,8 @@ def laid_spacing(frame, params):
     },{"main":np.where(original,trace.light,np.nan),"support":original,"selection":chosen,"path":original}
 
 
-def deckle_edge(frame, params):
-    light, original = luminance_from_frame(frame)
-    outline, zone = read_polygon(params.get("points"),frame.shape)
-    material = value_range(params.get("minimum_paper_luminance",.25),"Minimum visible paper brightness",.008,.95)
-    span = integer(params.get("minimum_inward_px",5),"Minimum measured inward paper width",2,30)
-    inspected = original & zone
-    inside = zone & ~binary_erosion(zone)
+def _edge_rows_for_preset(frame, light, inspected, zone, material, span):
+    """Per-row outer sheet columns, using original inside pixels and dark outside evidence."""
     candidates = []
     edges = np.zeros(frame.shape,dtype=bool)
     for row in np.flatnonzero(zone.any(axis=1)):
@@ -96,13 +103,63 @@ def deckle_edge(frame, params):
         if (light[row,start:edge+1]<material).any() or light[row,edge+1]>=material:
             continue
         edges[row,edge] = True
-        candidates.append({"original_row":int(row),"outer_sheet_column":edge,"outside_luminance":rounded(light[row,edge+1],6)})
+        candidates.append({"original_row":int(row),"outer_sheet_column":edge,
+                           "outside_luminance":rounded(light[row,edge+1],6)})
+    return candidates, edges
+
+
+def deckle_edge(frame, params):
+    light, original = luminance_from_frame(frame)
+    outline, zone = read_polygon(params.get("points"),frame.shape)
+    span = integer(params.get("minimum_inward_px",5),"Minimum measured inward paper width",2,30)
+    share = value_range(params.get("minimum_evidenced_row_fraction",.5),
+                        "Minimum fraction of rows with edge evidence",.05,1)
+    low = value_range(params.get("paper_luminance_low",.25),"Low paper brightness preset",.008,.95)
+    high = value_range(params.get("paper_luminance_high",.42),"High paper brightness preset",.008,.95)
+    if high<=low:
+        raise InputError("The high paper brightness preset must be brighter than the low preset.")
+    choice = member(params.get("edge_choice","evidenced_rows"),EDGE_CHOICES,"Adopted edge choice")
+    inspected = original & zone
+    inside = zone & ~binary_erosion(zone)
+    requested_rows = int(zone.any(axis=1).sum())
+    preset_planes = {}
+    readings = []
+    for key, material in zip(PRESET_ORDER,(low,high),strict=True):
+        candidates, edges = _edge_rows_for_preset(frame,light,inspected,zone,material,span)
+        for item in candidates:
+            item["preset"] = key
+        required = int(np.ceil(share*requested_rows)) if requested_rows else 0
+        qualified = bool(requested_rows) and len(candidates)>=required
+        columns = [item["outer_sheet_column"] for item in candidates]
+        readings.append({
+            "preset":key,"label":PRESET_TITLES[key],"paper_luminance":material,
+            "measured_edge_rows":len(candidates),"required_edge_rows":required,"qualified":qualified,
+            "median_edge_column":int(np.median(columns)) if columns else None,
+        })
+        preset_planes[key] = (candidates,edges,qualified,columns)
+    failed = [item["label"] for item in readings if not item["qualified"]]
+    if failed:
+        raise InputError(", ".join(failed) + " has fewer than the required fraction of measured edge rows.")
+    low_rows, low_edges, _, low_columns = preset_planes["paper_luminance_low"]
+    high_rows, high_edges, _, high_columns = preset_planes["paper_luminance_high"]
+    options = {
+        "outer_fringe": {"candidates":high_rows,"edges":high_edges,
+                         "median_edge_column":int(np.median(high_columns))},
+        "evidenced_rows": {"candidates":low_rows,"edges":low_edges,
+                           "median_edge_column":int(np.median(low_columns))},
+    }
+    chosen = options[choice]
+    candidates = chosen["candidates"]
+    edges = chosen["edges"]
     deviations = [abs(a["outer_sheet_column"]-b["outer_sheet_column"]) for a,b in
                   zip(candidates[:-1],candidates[1:],strict=True) if b["original_row"]-a["original_row"]==1]
     return {
         "title":"Deckle margin trace","annotation":outline.tolist(),
-        "statistics":{"requested_rows":int(zone.any(axis=1).sum()),"measured_edge_rows":len(candidates),
+        "statistics":{"requested_rows":requested_rows,"measured_edge_rows":len(candidates),
                       "missing_original_border_pixels":int((inside&~original).sum()),
                       "median_edge_step_mm":rounded(frame.metadata.mm_per_pixel*np.median(deviations),5) if deviations else None},
+        "edge_choice":choice,"edge_choice_label":EDGE_CHOICE_TITLES[choice],
+        "median_edge_column":chosen["median_edge_column"],
+        "preset_readings":readings,
         "edge_rows":candidates,"legend":"Reports native edge locations and known evidence of material or background beside that position.",
     },{"main":np.where(inspected,light,np.nan),"support":inspected,"edge":edges,"uncertain":zone&~original}
