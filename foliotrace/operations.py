@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, chains, mosaic, patch_grid, native_check, objects, optical_quality, marks, quality, reflectance, registration, render, routes, scale, sheet, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, chains, mosaic, patch_grid, native_check, objects, optical_quality, marks, quality, reflectance, registration, render, routes, scale, sheet, texture, transects, fold_verify
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -49,6 +49,10 @@ TOOLS = OrderedDict([
                               {"reference_radius":6,"minimum_dark_departure":.12,"minimum_pixels":4,"maximum_pixels":85}, "selection", "linear luma")),
     ("fold-light", Operation("Fold-light comparison", "Repeat examination", 2, 2, "polygon", marks.paired_fold,
                              {"reference_radius":6,"minimum_optical_difference":.14}, "selection", "linear luma")),
+    ("fold-plan", Operation("Fold reconstruction plan", "Fold reconstruction", 1, 1, "none", fold_verify.fold_planning,
+                            {"panel_width_px":64,"aperture_radius":2}, "fold_top", "fold steps")),
+    ("fold-colour", Operation("Folded colour-point verification", "Fold reconstruction", 2, 2, "none", fold_verify.fold_colour_check,
+                              {"panel_width_px":64,"aperture_radius":2}, "fold_exposed", "RGB tolerance")),
     ("transect", Operation("Cross-boundary profile", "Paper sheet", 1, 1, "line", transects.transect,
                           {"spacing_mm": .012, "half_width_mm": .024, "dense_fibre_threshold": .02, "min_change": .019}, "edge", "relative cue")),
     ("boundary-compare", Operation("Compare boundary transects", "Paper sheet", 2, 2, "line", transects.boundary_difference,

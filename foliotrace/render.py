@@ -34,6 +34,9 @@ LAYERS = {
     "gaps": (213, 143, 235), "clipping": (222, 121, 97), "shade": (173, 124, 235),
     "edge": (250, 200, 111), "path": (154, 245, 151), "pale_warm_sizing": (231, 212, 145),
     "ripple": (186, 217, 249), "unusual": (233, 158, 91), "glint": (253, 228, 164),
+    "fold_path": (154, 245, 151), "fold_top": (118, 218, 125), "fold_sites": (95, 224, 214),
+    "fold_covered": (248, 193, 70), "fold_match": (118, 218, 125), "fold_mismatch": (234, 132, 100),
+    "fold_pending": (248, 193, 70), "fold_exposed": (95, 224, 214),
 }
 
 

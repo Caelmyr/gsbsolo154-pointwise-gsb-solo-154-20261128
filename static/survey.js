@@ -289,9 +289,17 @@ function updateFields() {
     "chain-profile":{points:[[37,202],[421,202]]},
     "laid-spacing":{points:[[100,54],[100,220]]},
     "chain-detail":{x:119,y:202},
+    "fold-plan":{panel_count:4,panel_width_px:64,margin_x_px:16,
+      creases:[{id:"c1",boundary:1,mark:"valley"},{id:"c2",boundary:2,mark:"mountain"},{id:"c3",boundary:3,mark:"valley"}],
+      sites:[{name:"face-alpha",panel:3,face:"verso",x:.5,y:.42,expected_rgb:[198,72,64],tolerance:[18,18,18]},
+             {name:"face-beta",panel:0,face:"recto",x:.5,y:.62,expected_rgb:[62,118,176],tolerance:[18,18,18]}]},
+    "fold-colour":{panel_count:4,panel_width_px:64,margin_x_px:16,
+      creases:[{id:"c1",boundary:1,mark:"valley"},{id:"c2",boundary:2,mark:"mountain"},{id:"c3",boundary:3,mark:"valley"}],
+      sites:[{name:"face-alpha",panel:3,face:"verso",x:.5,y:.42,expected_rgb:[198,72,64],tolerance:[18,18,18]},
+             {name:"face-beta",panel:0,face:"recto",x:.5,y:.62,expected_rgb:[62,118,176],tolerance:[18,18,18]}]},
   };
   element("advanced").placeholder = JSON.stringify(examples[operation()] || {});
-  configureControlPatches(state.current?.measurement.synthetic && examples[operation()]);
+  configureControlPatches(examples[operation()]);
   const others = state.captures.filter(item => item.id !== state.current?.id);
   const extra = element("other-captures");
   if (tool.maximum === 2) {
@@ -591,6 +599,13 @@ click("open-demo",async () => {
   await listSurveys();
   await loadSurvey(survey.id);
   notice("Demo strip ready.");
+});
+click("open-fold-demo",async () => {
+  notice("Opening the pre-creased fold strip…");
+  const survey = await fetchJSON("/api/workspaces/fold-demo",json({}));
+  await listSurveys();
+  await loadSurvey(survey.id);
+  notice("Fold strip FT-F1 ready. Choose Fold reconstruction plan and load the exercise positions.");
 });
 click("new-survey",() => element("survey-dialog").showModal());
 click("upload-capture",() => element("upload-dialog").showModal());

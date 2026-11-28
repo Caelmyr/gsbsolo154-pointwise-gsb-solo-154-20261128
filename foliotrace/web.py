@@ -11,6 +11,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from .archive import create_exchange, public_check, verify_exchange
 from .demo import TRAINING_LABEL, TRAINING_SOURCE, survey_frames
+from .fold_demo import FOLD_LABEL, FOLD_SOURCE, fold_frames
 from .export import capture_uploads, encoded_csv, fields_for, graphic, grid_csv
 from .frame import Scene, from_upload
 from .fieldreport import field_sheets
@@ -122,6 +123,11 @@ def create_app(data_root=None):
     @app.post("/api/workspaces/demo")
     def demo():
         workspace = store.create_demo(TRAINING_SOURCE, TRAINING_LABEL, "Synthetic laid-paper fragment under transmitted and surface light", survey_frames())
+        return jsonify(workspace)
+
+    @app.post("/api/workspaces/fold-demo")
+    def fold_demo_workspace():
+        workspace = store.create_demo(FOLD_SOURCE, FOLD_LABEL, "Pre-creased four-panel fold exercise with flat and folded photographs", fold_frames())
         return jsonify(workspace)
 
     @app.get("/api/workspaces/<workspace_id>")
